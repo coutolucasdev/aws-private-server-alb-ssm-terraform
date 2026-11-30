@@ -259,3 +259,62 @@ resource "aws_instance" "web" {
 
   tags = { Name = "${local.nome}-servidor" }
 }
+# 13. O balanceador de carga (ALB), nas duas sub-redes públicas
+resource "aws_lb" "main" {
+  name                       = "${local.nome}-alb"
+  load_balancer_type         = "application"
+  internal                   = false
+  security_groups            = [aws_security_group.alb.id]
+  subnets                    = aws_subnet.publica[*].id
+  drop_invalid_header_fields = true
+  enable_deletion_protection = false
+
+  tags = { Name = "${local.nome}-alb" }
+}
+
+# 14. Target group: a lista de servidores e o teste de saúde
+resource "aws_lb_target_group" "web" {
+  name        = "${local.nome}-tg"
+  port        = 80
+  protocol    = "HTTP"
+  target_type = "instance"
+  vpc_id      = aws_vpc.main.id
+
+  health_check {
+    path                = "/"
+    matcher             = "200"
+    interval            = 15
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 2
+  }
+
+  tags = { Name = "${local.nome}-tg" }
+}
+
+# 15. Liga o servidor ao target group
+resource "aws_lb_target_group_attachment" "web" {
+  target_group_arn = aws_lb_target_group.web.arn
+  target_id        = aws_instance.web.id
+  port             = 80
+}
+
+# 16. Listener: escuta a porta 80 e encaminha ao target group
+resource "aws_lb_listener" "http" {
+  load_balancer_arn = aws_lb.main.arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
+  }
+}
+
+output "url_do_alb" {
+  value = "http://${aws_lb.main.dns_name}"
+}
+
+output "id_do_servidor" {
+  value = aws_instance.web.id
+}
